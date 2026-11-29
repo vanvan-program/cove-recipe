@@ -1,14 +1,14 @@
 [
   {
-    "tag_name": "v1.5.2",
+    "tag_name": "v1.5.3",
     "draft": false,
     "prerelease": false,
     "assets": [
       {
-        "name": "CoveRecipe-1.5.2.apk",
+        "name": "CoveRecipe-1.5.3.apk",
         "size": 8090457,
         "state": "uploaded",
-        "digest": "sha256:6de3a32b6802fb587ce57b79bb330c2dc762ed4e535f62419074eebab1561c20"
+        "digest": "sha256:4c11d394d4ede35c6402077c567db5142fbc2bc67ed772f27427eb1e3c9808a2"
       }
     ]
   }
