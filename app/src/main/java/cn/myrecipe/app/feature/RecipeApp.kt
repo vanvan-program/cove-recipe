@@ -1,6 +1,11 @@
 package cn.myrecipe.app.feature
 
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.*
@@ -48,6 +53,9 @@ import kotlinx.coroutines.delay
     }
     JournalBook {
         Scaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            bottomBar = {
+                if (route == "recipes") JournalTabs(sheets.selected, sheets::select)
+            },
             snackbarHost = {
                 SnackbarHost(snackbar) { data ->
                     Snackbar(snackbarData = data, modifier = Modifier.testTag("appSnackbar"))
@@ -66,7 +74,12 @@ import kotlinx.coroutines.delay
                 }
             }
             if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            NavHost(nav, startDestination = "recipes", modifier = Modifier.weight(1f)) {
+            NavHost(nav, startDestination = "recipes", modifier = Modifier.weight(1f),
+                enterTransition = { fadeIn(tween(180)) + slideInHorizontally(tween(200)) { it / 16 } },
+                exitTransition = { fadeOut(tween(110)) },
+                popEnterTransition = { fadeIn(tween(150)) },
+                popExitTransition = { fadeOut(tween(130)) + slideOutHorizontally(tween(150)) { it / 16 } }
+            ) {
                 composable("recipes") {
                     JournalSheetDeck(sheets) { page ->
                         when (page) {
@@ -100,9 +113,6 @@ import kotlinx.coroutines.delay
                     if (full == null) { PageTitle("厨房模式", { nav.popBackStack() }); EmptyState("菜谱不存在", "请返回菜谱列表。") }
                     else KitchenScreen(vm, full, back.arguments?.getString("step"), snapshot.timer) { nav.popBackStack() }
                 }
-            }
-            if (route == "recipes") {
-                JournalTabs(sheets.selected, sheets::select)
             }
         }
         }

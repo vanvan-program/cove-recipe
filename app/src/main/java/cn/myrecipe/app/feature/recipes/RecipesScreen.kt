@@ -36,11 +36,20 @@ import cn.myrecipe.app.core.database.*
     var ingredientsSheet by remember { mutableStateOf<List<RecipeIngredient>?>(null) }
     val sort by vm.container.preferences.sort.collectAsStateWithLifecycle(initialValue = RecipeSort.MANUAL to false)
     var sortMenu by remember { mutableStateOf(false) }
-    val recipes = filterRecipes(snapshot, query, mode, category, sort.first, sort.second)
+    val recipes = remember(snapshot.recipes, snapshot.categories, query, mode, category, sort) {
+        filterRecipes(snapshot, query, mode, category, sort.first, sort.second)
+    }
     val draggable = sort.first == RecipeSort.MANUAL && !selecting
     val saveOrder: (List<String>) -> Unit = { ids -> vm.run(onError = { vm.notify(it) }) { vm.container.repository.reorderRecipes(ids) } }
-    val (drag, dragModifier) = rememberRecipeDragState(recipes, draggable, saveOrder)
-    val orderedRecipes = if (!draggable) recipes else drag.ids.mapNotNull { id -> recipes.find { it.recipe.id == id } }.let { ordered -> ordered + recipes.filter { full -> ordered.none { it.recipe.id == full.recipe.id } } }
+    val drag = rememberRecipeDragState(recipes, draggable, saveOrder)
+    val byId = remember(recipes) { recipes.associateBy { it.recipe.id } }
+    val orderedRecipes = remember(byId, drag.ids, draggable) {
+        if (!draggable || drag.ids.isEmpty()) recipes else buildList {
+            drag.ids.mapNotNullTo(this, byId::get)
+            // A repository update may arrive before the drag order is synchronized.
+            if (size < recipes.size) recipes.filterTo(this) { it.recipe.id !in drag.positions }
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         PageTitle("我的菜谱") {
             Box {
@@ -88,13 +97,13 @@ import cn.myrecipe.app.core.database.*
             StickerAction("新建菜谱", onNew, Modifier.testTag("newRecipe"))
         }
         if (selecting) Button(onClick = { ingredientsSheet = snapshot.recipes.filter { it.recipe.id in selected }.flatMap { it.ingredients } }, enabled = selected.isNotEmpty(), modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth()) { Text("将选中的 ${selected.size} 道菜加入购物清单") }
-        LazyColumn(Modifier.weight(1f).then(dragModifier).testTag("recipeList"), state = drag.listState, contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.weight(1f).testTag("recipeList"), state = drag.listState, contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (recipes.isEmpty()) item { EmptyState(if (snapshot.recipes.isEmpty()) "自己的菜谱，从第一道开始" else "没有找到菜谱", if (snapshot.recipes.isEmpty()) "点「新建菜谱」，记下家里的拿手菜。" else "试试其他关键词或分类。") }
             items(orderedRecipes, key = { it.recipe.id }) { full ->
                 val recipe = full.recipe
                 val isSelected = selecting && recipe.id in selected
                 val row = Modifier.fillMaxWidth().testTag("recipe-${recipe.id}").then(
-                    if (draggable) Modifier.recipeDragItem(drag, recipe.id, recipes, saveOrder) else Modifier
+                    if (draggable) Modifier.recipeDragItem(drag, recipe.id) else Modifier
                 ).background(if (isSelected) Color(0x33576745) else Color.Transparent).clickable {
                     if (selecting) selected = if (isSelected) selected - recipe.id else selected + recipe.id
                     else onOpen(recipe.id)

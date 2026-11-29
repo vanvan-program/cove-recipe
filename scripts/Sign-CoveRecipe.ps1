@@ -1,24 +1,23 @@
 [CmdletBinding()]
 param(
-    [string]$KeystorePath = "$env:USERPROFILE\.android\debug.keystore",
+    [Parameter(Mandatory = $true)][string]$KeystorePath,
     [string]$KeyAlias = "androiddebugkey",
     [string]$AndroidSdk,
     [switch]$PromptPassword
 )
 $ErrorActionPreference = "Stop"
-$unsignedApk = Join-Path $PSScriptRoot "CoveRecipe-1.5.2-unsigned.apk"
-$finalApk = Join-Path $PSScriptRoot "CoveRecipe-1.5.2.apk"
+$unsignedApk = Join-Path $PSScriptRoot "CoveRecipe-1.5.3-unsigned.apk"
+$finalApk = Join-Path $PSScriptRoot "CoveRecipe-1.5.3.apk"
 $expectedCert = "76013fa323f763be8c7caa569dee23dfd27ab1af745fa0dd064c8b64f2f06385"
 $hashFile = Join-Path $PSScriptRoot "SHA256SUMS.txt"
 $hashRecord = [string](Get-Content -LiteralPath $hashFile -TotalCount 1)
-if ($hashRecord -notmatch '^([A-Fa-f0-9]{64})\s+\*?CoveRecipe-1\.5\.2-unsigned\.apk$') {
+if ($hashRecord -notmatch '^([A-Fa-f0-9]{64})\s+\*?CoveRecipe-1\.5\.3-unsigned\.apk$') {
     throw "Unexpected checksum file. Extract all files from the build artifact together."
 }
 $expectedApkHash = $Matches[1]
 if ((Get-FileHash -Algorithm SHA256 -LiteralPath $unsignedApk).Hash -ne $expectedApkHash) { throw "Unsigned APK checksum mismatch." }
 if (Test-Path -LiteralPath $finalApk) { throw "Output already exists: $finalApk. Move it before signing again." }
 if (!(Test-Path -LiteralPath $KeystorePath -PathType Leaf)) { throw "Original keystore missing at $KeystorePath. Use -KeystorePath with the original file." }
-$useDefaultPassword = !$PromptPassword -and ($KeystorePath -eq "$env:USERPROFILE\.android\debug.keystore") -and ($KeyAlias -eq "androiddebugkey")
 $roots = @($AndroidSdk, $env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, "$env:LOCALAPPDATA\Android\Sdk")
 $directory = Get-Item -LiteralPath $PSScriptRoot
 while ($directory) {
@@ -45,7 +44,12 @@ if (!$env:JAVA_HOME -and !(Get-Command java.exe -ErrorAction SilentlyContinue)) 
 $tempApk = Join-Path $PSScriptRoot ("CoveRecipe-signing-" + [Guid]::NewGuid().ToString("N") + ".apk")
 try {
     $arguments = @("sign", "--ks", $KeystorePath, "--ks-key-alias", $KeyAlias, "--v4-signing-enabled", "false")
-    if ($useDefaultPassword) { $arguments += @("--ks-pass", "pass:android", "--key-pass", "pass:android") }
+    if (!$PromptPassword -and $env:COVE_RELEASE_STORE_PASSWORD) {
+        $arguments += @("--ks-pass", "env:COVE_RELEASE_STORE_PASSWORD")
+    }
+    if (!$PromptPassword -and $env:COVE_RELEASE_KEY_PASSWORD) {
+        $arguments += @("--key-pass", "env:COVE_RELEASE_KEY_PASSWORD")
+    }
     & $signer @arguments --out $tempApk $unsignedApk
     if ($LASTEXITCODE -ne 0) { throw "Signing failed. For a custom password use -PromptPassword." }
     $certInfo = @(& $signer verify --verbose --print-certs $tempApk)

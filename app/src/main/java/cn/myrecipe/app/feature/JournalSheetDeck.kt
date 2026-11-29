@@ -2,6 +2,8 @@ package cn.myrecipe.app.feature
 
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -12,7 +14,11 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -69,12 +75,12 @@ internal class JournalSheets(initial: Int, private val scope: CoroutineScope) {
         progress = 0f
     }
 
-    private suspend fun settle(endpoint: Float) {
+    private suspend fun settle(endpoint: Float, easing: Easing = FastOutSlowInEasing) {
         val remaining = abs(endpoint - progress)
         if (remaining > 0.001f) {
             animate(progress, endpoint, animationSpec = tween(
-                durationMillis = (340 * remaining).roundToInt().coerceAtLeast(75),
-                easing = FastOutSlowInEasing
+                durationMillis = (250 * remaining).roundToInt().coerceAtLeast(55),
+                easing = easing
             )) { value, _ -> progress = value }
         }
         finishAt(if (endpoint == 1f) to else from)
@@ -82,12 +88,13 @@ internal class JournalSheets(initial: Int, private val scope: CoroutineScope) {
 
     fun select(page: Int) {
         if (page !in 0 until SheetCount) return
-        if (animation?.isActive == true && selected == page && !dragging) return
+        if (!dragging && selected == page && (from == to || animation?.isActive == true)) return
         if (!ValueAnimator.areAnimatorsEnabled()) {
             snapTo(page)
             return
         }
         animation?.cancel()
+        val releaseEasing = if (dragging) LinearOutSlowInEasing else FastOutSlowInEasing
         dragging = false
         selected = page
         animation = scope.launch {
@@ -95,7 +102,7 @@ internal class JournalSheets(initial: Int, private val scope: CoroutineScope) {
                 // Reverse in place when the user taps back. A third tab finishes
                 // the nearer end of the interrupted turn before starting its own.
                 val forward = page == to || (page != from && progress >= 0.5f)
-                settle(if (forward) 1f else 0f)
+                settle(if (forward) 1f else 0f, releaseEasing)
             }
             if (page != from) {
                 to = page
@@ -163,12 +170,15 @@ internal fun JournalSheetDeck(sheets: JournalSheets, content: @Composable (Int) 
                         sheets.from < sheets.to -> sheets.progress
                         else -> 1f - sheets.progress
                     }
-                    transformOrigin = TransformOrigin(0.42f, 0.62f)
-                    translationX = -size.width * 1.12f * travel
-                    translationY = -6.dp.toPx() * travel
-                    rotationZ = -3.4f * travel
-                    shadowElevation = if (moving) 7.dp.toPx() * (4f * travel).coerceAtMost(1f) else 0f
-                }.journalPaper()) { content(index) }
+                    translationX = -(size.width + 12.dp.toPx()) * travel
+                }.then(if (index < SheetCount - 1) Modifier.pageEdge().journalPaper() else Modifier)) {
+                    // Defer first composition, then retain each visited sheet's local UI state.
+                    var visited by remember { mutableStateOf(false) }
+                    if (visited || index == sheets.from || index == sheets.to) {
+                        if (!visited) SideEffect { visited = true }
+                        content(index)
+                    }
+                }
             }
         }, modifier = Modifier.fillMaxSize()) { children, constraints ->
             // Unplaced pages retain their composition, including query text,
@@ -193,4 +203,13 @@ internal fun JournalSheetDeck(sheets: JournalSheets, content: @Composable (Int) 
             })
         }
     }
+}
+
+private fun Modifier.pageEdge() = drawWithCache {
+    val width = 12.dp.toPx()
+    val shadow = Brush.horizontalGradient(
+        listOf(Color(0x38513c29), Color.Transparent),
+        startX = size.width, endX = size.width + width
+    )
+    onDrawBehind { drawRect(shadow, Offset(size.width, 0f), Size(width, size.height)) }
 }

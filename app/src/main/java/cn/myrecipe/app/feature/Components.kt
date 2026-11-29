@@ -1,6 +1,6 @@
 package cn.myrecipe.app.feature
 
-import android.graphics.BitmapFactory
+import android.graphics.Bitmap
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -11,7 +11,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.KeyboardType
@@ -24,8 +23,6 @@ import cn.myrecipe.app.core.database.RecipeIngredient
 import cn.myrecipe.app.core.database.Category
 import cn.myrecipe.app.core.database.categoryPath
 import cn.myrecipe.app.core.files.ImageStore
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @Composable fun PageTitle(title: String, back: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -69,26 +66,26 @@ import kotlinx.coroutines.withContext
     }
 }
 @Composable fun Cover(path: String?, images: ImageStore, modifier: Modifier = Modifier, photoPrint: Boolean = false) {
-    val bitmap by produceState<ImageBitmap?>(null, path) {
-        value = withContext(Dispatchers.IO) {
-            path?.let { runCatching {
-                val file = images.file(it)
-                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(file.path, options); options.inJustDecodeBounds = false; options.inSampleSize = 1
-                while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 800) options.inSampleSize *= 2
-                BitmapFactory.decodeFile(file.path, options)?.asImageBitmap()
-            }.getOrNull() }
+    var missing by remember(images, path) { mutableStateOf(false) }
+    val bitmap by key(images, path) {
+        produceState<Bitmap?>(path?.let(images::cachedPreview)) {
+            if (value == null && path != null) {
+                value = images.loadPreview(path)
+                missing = value == null
+            }
         }
     }
+    val photo = remember(bitmap) { bitmap?.asImageBitmap() }
     if (photoPrint) {
-        bitmap?.let { photo ->
-            Image(photo, "菜谱封面", modifier.background(MaterialTheme.colorScheme.surfaceContainerLowest)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant).padding(5.dp), contentScale = ContentScale.Crop)
+        if (path == null || missing) return
+        Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerLowest)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant).padding(5.dp)) {
+            if (photo != null) Image(photo, "菜谱封面", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
         return
     }
     Box(modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-        if (bitmap != null) Image(bitmap!!, "菜谱封面", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (photo != null) Image(photo, "菜谱封面", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Text("🍲", style = MaterialTheme.typography.headlineLarge)
     }
 }

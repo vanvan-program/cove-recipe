@@ -3,6 +3,7 @@ package cn.myrecipe.app.feature
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -21,6 +22,7 @@ import kotlinx.coroutines.delay
 @Stable
 class RecipeDragState(val listState: LazyListState) {
     var ids by mutableStateOf<List<String>>(emptyList())
+    val positions by derivedStateOf { ids.withIndex().associate { (index, id) -> id to index } }
     var dragging by mutableStateOf<String?>(null)
     var top by mutableFloatStateOf(0f)
     var delta by mutableFloatStateOf(0f)
@@ -38,17 +40,17 @@ class RecipeDragState(val listState: LazyListState) {
     fun moveOverTarget() {
         val id = dragging ?: return
         val center = top + delta + height / 2f
-        val from = ids.indexOf(id)
-        if (from < 0) return
+        val from = positions[id] ?: return
         val target = listState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
-            val to = ids.indexOf(info.key)
-            to >= 0 && to != from && ((info.key in pinnedIds) == (id in pinnedIds)) &&
+            val to = positions[info.key] ?: return@firstOrNull false
+            to != from && ((info.key in pinnedIds) == (id in pinnedIds)) &&
                 center in info.offset.toFloat()..(info.offset + info.size).toFloat() &&
                 (if (to > from) center > info.offset + info.size / 2f else center < info.offset + info.size / 2f)
         } ?: return
         val firstIndex = listState.firstVisibleItemIndex
         val firstOffset = listState.firstVisibleItemScrollOffset
-        ids = ids.toMutableList().apply { add(ids.indexOf(target.key), removeAt(from)) }
+        val to = positions[target.key] ?: return
+        ids = ids.toMutableList().apply { add(to, removeAt(from)) }
         // Prevent keyed-list anchoring from following the old first card after a swap.
         listState.requestScrollToItem(firstIndex, firstOffset)
     }
@@ -57,13 +59,16 @@ class RecipeDragState(val listState: LazyListState) {
 }
 
 @Composable
-fun rememberRecipeDragState(recipes: List<RecipeFull>, enabled: Boolean, onOrder: (List<String>) -> Unit): Pair<RecipeDragState, Modifier> {
-    val state = remember { RecipeDragState(LazyListState()) }
+fun rememberRecipeDragState(recipes: List<RecipeFull>, enabled: Boolean, onOrder: (List<String>) -> Unit): RecipeDragState {
+    val listState = rememberLazyListState()
+    val state = remember(listState) { RecipeDragState(listState) }
     state.save = onOrder
-    state.pinnedIds = recipes.filter { it.recipe.pinned }.map { it.recipe.id }.toSet()
+    state.pinnedIds = remember(recipes) { recipes.filter { it.recipe.pinned }.map { it.recipe.id }.toSet() }
     val edge = with(LocalDensity.current) { 88.dp.toPx() }
-    LaunchedEffect(recipes, enabled) {
-        if (!enabled || state.dragging !in recipes.map { it.recipe.id }) { state.stop(); state.ids = recipes.map { it.recipe.id } }
+    val sourceIds = remember(recipes) { recipes.map { it.recipe.id } }
+    LaunchedEffect(sourceIds, state.pinnedIds, enabled) {
+        state.stop()
+        state.ids = sourceIds
     }
     LaunchedEffect(state.dragging) {
         while (state.dragging != null) {
@@ -78,19 +83,19 @@ fun rememberRecipeDragState(recipes: List<RecipeFull>, enabled: Boolean, onOrder
             delay(16)
         }
     }
-    return state to Modifier
+    return state
 }
 
 @Composable
-fun Modifier.recipeDragItem(state: RecipeDragState, id: String, recipes: List<RecipeFull>, onOrder: (List<String>) -> Unit): Modifier {
+fun Modifier.recipeDragItem(state: RecipeDragState, id: String): Modifier {
     val haptic = LocalHapticFeedback.current
-    val index = state.ids.indexOf(id)
-    val pinned = recipes.find { it.recipe.id == id }?.recipe?.pinned
+    val index = state.positions[id] ?: -1
+    val pinned = id in state.pinnedIds
     val actions = listOf(-1 to "上移菜谱", 1 to "下移菜谱").mapNotNull { (offset, label) ->
         val other = state.ids.getOrNull(index + offset)
-        if (other == null || recipes.find { it.recipe.id == other }?.recipe?.pinned != pinned) null else CustomAccessibilityAction(label) {
+        if (index < 0 || other == null || (other in state.pinnedIds) != pinned) null else CustomAccessibilityAction(label) {
             state.ids = state.ids.toMutableList().apply { add(index + offset, removeAt(index)) }
-            onOrder(state.ids); true
+            state.save(state.ids); true
         }
     }
     return this.zIndex(if (state.dragging == id) 1f else 0f).graphicsLayer {

@@ -106,6 +106,15 @@ class UiDeviceTest {
         compose.onNodeWithTag("nav-recipes").performClick()
         compose.onNodeWithTag("newRecipe").assertIsDisplayed()
     }
+    @Test fun searchIsRetainedAcrossFirstVisitToOtherSheets() {
+        val full = seed()
+        compose.onNode(hasSetTextAction()).performTextInput("番茄")
+        compose.onNodeWithTag("nav-settings").performClick()
+        compose.onNodeWithTag("nav-shopping").performClick()
+        compose.onNodeWithTag("nav-recipes").performClick()
+        compose.onNode(hasSetTextAction()).assertTextContains("番茄")
+        compose.onNodeWithTag("recipe-${full.recipe.id}").assertIsDisplayed()
+    }
     @Test fun circleCheckMultiSelectAddsIngredients() {
         val full = seed()
         compose.waitUntil(5000) { compose.onAllNodesWithText(full.recipe.name).fetchSemanticsNodes().isNotEmpty() }

@@ -110,7 +110,14 @@ class RepositoryDeviceTest {
         source.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }; bitmap.recycle()
         val images = ImageStore(context); val path = images.import(Uri.fromFile(source)); val imported = images.file(path)
         assertTrue(imported.isFile); val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }; android.graphics.BitmapFactory.decodeFile(imported.path, options)
-        assertTrue(options.outWidth <= 1600); source.delete(); assertTrue(imported.isFile); imported.delete(); Unit
+        assertTrue(options.outWidth <= 1600)
+        source.delete()
+        assertTrue(imported.isFile)
+        val preview = requireNotNull(images.loadPreview(path))
+        assertTrue(maxOf(preview.width, preview.height) <= 800)
+        assertSame(preview, images.loadPreview(path))
+        imported.delete()
+        Unit
     }
     @Test fun unsafeZipPathCannotOverwriteExistingData() = runBlocking {
         recipe(); val file = File(temp, "unsafe.zip"); ZipOutputStream(file.outputStream()).use { zip -> zip.putNextEntry(ZipEntry("../escape.jpg")); zip.write(byteArrayOf(1)); zip.closeEntry() }

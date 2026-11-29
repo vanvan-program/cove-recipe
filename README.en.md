@@ -23,11 +23,11 @@
 
 Cove Recipe is a Chinese-language personal cookbook for Android 8.0 (API 26) and later. There are no ads or accounts. Recipes, photos, and shopping lists stay on your phone. You can record recipes and cook offline. The app connects to the internet when you check for updates or download a new version.
 
-## What’s new in v1.5.2
+## What’s new in v1.5.3
 
-- The cover uses lighter tan leather, with a warm brown highlight for the selected tab. A swipe slides the whole sheet out or back into place with a slight tilt.
-- Add buttons look like stickers, the recipe picker uses a photo-print button, and Settings has four sticky notes.
-- Bulk clearing updates the shopping list and counts immediately. Undo for an individual deletion appears next to the item count.
+- A full tab turn now takes 250 ms, down from 340 ms. After a swipe, the sheet settles over the remaining distance. Opening and closing a recipe uses a directional transition.
+- The recipe list reuses filter results and indexes recipes for drag sorting. Cover photos reserve space while loading and reuse cached thumbnails when you scroll back.
+- Shopping confirmations appear above the tabs so you can switch pages immediately after adding ingredients.
 
 ## Screenshots
 
