@@ -2,6 +2,7 @@ package cn.myrecipe.app
 
 import android.content.Intent
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -106,6 +107,26 @@ class UiDeviceTest {
         compose.onNodeWithTag("nav-recipes").performClick()
         compose.onNodeWithTag("newRecipe").assertIsDisplayed()
     }
+    @Test fun shortDragMovesTabHighlightBeforeReleaseAndCanBeCancelled() {
+        val pager = compose.onNodeWithTag("mainPager")
+        val highlight = compose.onNodeWithTag("tabHighlight", useUnmergedTree = true)
+        val start = highlight.fetchSemanticsNode().boundsInRoot.left
+        fun startShortDrag() = pager.performTouchInput {
+            down(center)
+            repeat(4) { moveBy(Offset(-width * .045f, 0f), delayMillis = 75) }
+        }
+        startShortDrag()
+        val during = highlight.fetchSemanticsNode().boundsInRoot.left
+        assertTrue(during > start + 1)
+        compose.onNodeWithTag("nav-recipes").assertIsSelected()
+        pager.performTouchInput { cancel() }
+        compose.onNodeWithTag("nav-recipes").assertIsSelected()
+        assertEquals(start, highlight.fetchSemanticsNode().boundsInRoot.left, 1f)
+        startShortDrag()
+        pager.performTouchInput { up() }
+        compose.onNodeWithTag("nav-shopping").assertIsSelected()
+        assertTrue(highlight.fetchSemanticsNode().boundsInRoot.left > during)
+    }
     @Test fun searchIsRetainedAcrossFirstVisitToOtherSheets() {
         val full = seed()
         compose.onNode(hasSetTextAction()).performTextInput("番茄")
@@ -114,6 +135,26 @@ class UiDeviceTest {
         compose.onNodeWithTag("nav-recipes").performClick()
         compose.onNode(hasSetTextAction()).assertTextContains("番茄")
         compose.onNodeWithTag("recipe-${full.recipe.id}").assertIsDisplayed()
+    }
+    @Test fun searchUsesLatestTextAndRebuildsAfterCategoryRename() {
+        val full = seed()
+        val category = Category(name = "Ａ区")
+        runBlocking {
+            container.repository.saveCategory(category)
+            container.repository.save(full.copy(recipe = full.recipe.copy(categoryId = category.id)))
+        }
+        val field = compose.onNode(hasSetTextAction())
+        fun waitForText(text: String) = compose.waitUntil(5000) {
+            compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        }
+        field.performTextReplacement("不存在")
+        field.performTextReplacement("a区 鸡蛋")
+        waitForText("1 道菜谱")
+        compose.onNodeWithTag("recipe-" + full.recipe.id).assertIsDisplayed()
+        runBlocking { container.repository.saveCategory(category.copy(name = "乙区")) }
+        waitForText("没有找到菜谱")
+        field.performTextReplacement("乙区 鸡蛋")
+        waitForText("1 道菜谱")
     }
     @Test fun circleCheckMultiSelectAddsIngredients() {
         val full = seed()
@@ -187,7 +228,8 @@ class UiDeviceTest {
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("备菜"))
         compose.onNodeWithText("番茄切块，鸡蛋打散。").assertIsDisplayed()
         compose.onNodeWithContentDescription("菜谱封面").assertDoesNotExist()
-        compose.onNodeWithText("☆ 收藏").performClick()
+        compose.onNodeWithText("收藏").performClick()
+        compose.onNodeWithText("已收藏").assertIsDisplayed()
         compose.waitUntil(5000) { runBlocking { container.db.dao().recipes().single().recipe.favorite } }
     }
     @Test fun managementCreatesCategoryAndShowsDuplicateError() {
@@ -246,6 +288,19 @@ class UiDeviceTest {
         compose.onNodeWithText(full.recipe.name).performClick(); compose.onNodeWithText("开始做饭").performClick()
         compose.onNodeWithText("修改").performClick()
         fun select(label: String, value: Int) = compose.onNodeWithTag("timer-$label").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(value.toFloat()) }
+        fun expect(label: String, value: Int) = compose.onNodeWithTag("timer-$label").assert(
+            SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, value.toString()))
+        fun step(label: String, direction: Int) = compose.onNodeWithTag("timer-$label").performTouchInput {
+            down(center)
+            repeat(10) { moveBy(Offset(0f, direction * height / 27f), delayMillis = 50) }
+            advanceEventTime(220)
+            up()
+        }
+        select("小时", 1); select("分钟", 0); select("秒", 0)
+        step("分钟", 1); expect("分钟", 59); expect("小时", 1); expect("秒", 0)
+        step("秒", 1); expect("秒", 59); expect("分钟", 59)
+        step("秒", -1); expect("秒", 0); expect("分钟", 59)
+        step("分钟", -1); expect("分钟", 0); expect("小时", 1)
         select("小时", 1); select("分钟", 2); select("秒", 3)
         compose.onNodeWithText("确定").performClick()
         compose.onNodeWithText("参考计时 1:02:03").assertExists()
@@ -320,7 +375,20 @@ class UiDeviceTest {
         compose.waitUntil(5000) { runBlocking { container.db.dao().shopping().size == 2 } }
         assertEquals(listOf(first.recipe.name), runBlocking { container.db.dao().shopping().single { it.name == "番茄" }.sourceRecipeNames })
         compose.onNodeWithText("返回").performClick(); compose.onNodeWithTag("nav-shopping").performClick()
-        compose.onNodeWithText("从菜谱添加").performClick(); compose.onAllNodesWithText(second.name).filterToOne(hasAnyAncestor(isDialog())).performClick(); compose.onNodeWithText("确定").performClick()
+        compose.onNodeWithText("从菜谱添加").performClick()
+        fun checkCentered() {
+            val card = compose.onNodeWithTag("shoppingPicker", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val window = compose.onNode(isDialog()).fetchSemanticsNode().boundsInRoot
+            assertEquals(window.center.y, card.center.y, 2f)
+            assertEquals(window.center.x, card.center.x, 2f)
+        }
+        checkCentered()
+        compose.onAllNodesWithText(second.name).filterToOne(hasAnyAncestor(isDialog())).performClick()
+        compose.onNodeWithText("确定").performClick()
+        checkCentered()
+        compose.onNodeWithText("上一步").performClick()
+        compose.onNodeWithText(second.name).assertIsOn()
+        compose.onNodeWithText("确定").performClick()
         compose.onNodeWithText("确定").performClick()
         compose.waitUntil(5000) { runBlocking { container.db.dao().shopping().single { it.name == "番茄" }.sourceRecipeNames.size == 2 } }
         assertEquals(2, runBlocking { container.db.dao().shopping().size })

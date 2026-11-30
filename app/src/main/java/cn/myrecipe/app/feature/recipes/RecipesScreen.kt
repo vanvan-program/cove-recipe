@@ -1,6 +1,12 @@
 package cn.myrecipe.app.feature
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +31,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.myrecipe.app.core.database.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+@Composable private fun RecipeBookmark(marked: Boolean, modifier: Modifier = Modifier) {
+    val ink = if (marked) Color(0xff984a34) else journalInk
+    Spacer(modifier.size(20.dp).drawWithCache {
+        val ribbon = Path().apply {
+            moveTo(size.width * .22f, size.height * .1f)
+            lineTo(size.width * .78f, size.height * .1f)
+            lineTo(size.width * .78f, size.height * .9f)
+            lineTo(size.width * .5f, size.height * .7f)
+            lineTo(size.width * .22f, size.height * .9f)
+            close()
+        }
+        val style = if (marked) Fill else Stroke(width = 1.5.dp.toPx())
+        onDrawBehind { drawPath(ribbon, ink, style = style) }
+    })
+}
 
 @Composable fun RecipesScreen(vm: AppViewModel, snapshot: AppSnapshot, onOpen: (String) -> Unit, onNew: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -36,9 +60,23 @@ import cn.myrecipe.app.core.database.*
     var ingredientsSheet by remember { mutableStateOf<List<RecipeIngredient>?>(null) }
     val sort by vm.container.preferences.sort.collectAsStateWithLifecycle(initialValue = RecipeSort.MANUAL to false)
     var sortMenu by remember { mutableStateOf(false) }
-    val recipes = remember(snapshot.recipes, snapshot.categories, query, mode, category, sort) {
-        filterRecipes(snapshot, query, mode, category, sort.first, sort.second)
+    val candidates = remember(snapshot.recipes, snapshot.categories, mode, category, sort) {
+        browseRecipes(snapshot, mode, category, sort.first, sort.second)
     }
+    val allRecipes = snapshot.recipes
+    val categories = snapshot.categories
+    val index = remember(allRecipes, categories) {
+        lazy { RecipeSearchIndex(allRecipes, categories) }
+    }
+    val matches = if (query.isBlank()) candidates else {
+        var result by remember(index, candidates) { mutableStateOf<List<RecipeFull>?>(null) }
+        LaunchedEffect(index, candidates, query) {
+            val text = query
+            result = withContext(Dispatchers.Default) { index.value.search(candidates, text) }
+        }
+        result
+    }
+    val recipes = matches.orEmpty()
     val draggable = sort.first == RecipeSort.MANUAL && !selecting
     val saveOrder: (List<String>) -> Unit = { ids -> vm.run(onError = { vm.notify(it) }) { vm.container.repository.reorderRecipes(ids) } }
     val drag = rememberRecipeDragState(recipes, draggable, saveOrder)
@@ -93,12 +131,12 @@ import cn.myrecipe.app.core.database.*
         }
         if (!selecting) Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp),
             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("${recipes.size} 道菜谱", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
+            Text(if (matches == null) "搜索中…" else "${recipes.size} 道菜谱", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
             StickerAction("新建菜谱", onNew, Modifier.testTag("newRecipe"))
         }
         if (selecting) Button(onClick = { ingredientsSheet = snapshot.recipes.filter { it.recipe.id in selected }.flatMap { it.ingredients } }, enabled = selected.isNotEmpty(), modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth()) { Text("将选中的 ${selected.size} 道菜加入购物清单") }
         LazyColumn(Modifier.weight(1f).testTag("recipeList"), state = drag.listState, contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (recipes.isEmpty()) item { EmptyState(if (snapshot.recipes.isEmpty()) "自己的菜谱，从第一道开始" else "没有找到菜谱", if (snapshot.recipes.isEmpty()) "点「新建菜谱」，记下家里的拿手菜。" else "试试其他关键词或分类。") }
+            if (matches != null && recipes.isEmpty()) item { EmptyState(if (snapshot.recipes.isEmpty()) "自己的菜谱，从第一道开始" else "没有找到菜谱", if (snapshot.recipes.isEmpty()) "点「新建菜谱」，记下家里的拿手菜。" else "试试其他关键词或分类。") }
             items(orderedRecipes, key = { it.recipe.id }) { full ->
                 val recipe = full.recipe
                 val isSelected = selecting && recipe.id in selected
@@ -122,7 +160,7 @@ import cn.myrecipe.app.core.database.*
                             if (times.isNotEmpty()) Text(times.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (full.tags.isNotEmpty()) Text(full.tags.joinToString("  ") { "#${it.name}" }, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                         }
-                        if (recipe.favorite) Text("★", Modifier.padding(horizontal = 6.dp), color = MaterialTheme.colorScheme.primary)
+                        if (recipe.favorite) RecipeBookmark(true, Modifier.padding(horizontal = 6.dp).semantics { contentDescription = "已收藏" })
                     }
                     HorizontalDivider(color = Color(0xffc4b393))
                 }
@@ -142,7 +180,8 @@ import cn.myrecipe.app.core.database.*
             if (r.coverPath != null) item { Cover(r.coverPath, vm.container.images, Modifier.fillMaxWidth().height(210.dp)) }
             item { Text(r.name, style = MaterialTheme.typography.headlineLarge) }
             item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(r.favorite, { vm.run { vm.container.repository.toggle(r.id, favorite = !r.favorite) } }, { Text(if (r.favorite) "★ 已收藏" else "☆ 收藏") })
+                FilterChip(r.favorite, { vm.run { vm.container.repository.toggle(r.id, favorite = !r.favorite) } },
+                    { Text(if (r.favorite) "已收藏" else "收藏") }, leadingIcon = { RecipeBookmark(r.favorite) })
                 FilterChip(r.pinned, { vm.run { vm.container.repository.toggle(r.id, pinned = !r.pinned) } }, { Text(if (r.pinned) "已置顶" else "置顶") })
             } }
             item { Text(categoryPath(r.categoryId, snapshot.categories)); if (full.tags.isNotEmpty()) Text(full.tags.joinToString("  ") { "#${it.name}" }, color = MaterialTheme.colorScheme.secondary) }

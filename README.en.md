@@ -11,7 +11,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21%20%7C%20Compose%20%7C%20Room-7F52FF?style=flat-square)](#tech-stack--project-structure)
 [![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
 
-[Download v1.5.3 APK](https://github.com/vanvan-program/cove-recipe/releases/download/v1.5.3/CoveRecipe-1.5.3.apk) · [GHFast mirror](https://ghfast.top/https://github.com/vanvan-program/cove-recipe/releases/download/v1.5.3/CoveRecipe-1.5.3.apk) · [Release notes and SHA-256 checksum](https://github.com/vanvan-program/cove-recipe/releases/tag/v1.5.3)
+[Download v1.5.5 APK](https://github.com/vanvan-program/cove-recipe/releases/download/v1.5.5/CoveRecipe-1.5.5.apk) · [GHFast mirror](https://ghfast.top/https://github.com/vanvan-program/cove-recipe/releases/download/v1.5.5/CoveRecipe-1.5.5.apk) · [Release notes and SHA-256 checksum](https://github.com/vanvan-program/cove-recipe/releases/tag/v1.5.5)
 
 [Changelog](CHANGELOG.md) · [Third-Party Notices](THIRD_PARTY_NOTICES.md) · [Issues](https://github.com/vanvan-program/cove-recipe/issues)
 
@@ -23,11 +23,11 @@
 
 Cove Recipe is a Chinese-language personal cookbook for Android 8.0 (API 26) and later. There are no ads or accounts. Recipes, photos, and shopping lists stay on your phone. You can record recipes and cook offline. The app connects to the internet when you check for updates or download a new version.
 
-## What’s new in v1.5.3
+## What’s new in v1.5.5
 
-- A full tab turn now takes 250 ms, down from 340 ms. After a swipe, the sheet settles over the remaining distance. Opening and closing a recipe uses a directional transition.
-- The recipe list reuses filter results and indexes recipes for drag sorting. Cover photos reserve space while loading and reuse cached thumbnails when you scroll back.
-- Shopping confirmations appear above the tabs so you can switch pages immediately after adding ingredients.
+- A short swipe switches between Recipes, Shopping List, and Settings. The tab highlight follows your finger, and a quick flick settles sooner.
+- Search reuses an index of recipe names, categories, ingredients, and tags on a background thread. Your current sort order and filters stay active as you type.
+- In the shopping list, choose recipes and then ingredients in a centered dialog. Minute and second wheels wrap independently, and favorites use a bookmark icon.
 
 ## Screenshots
 

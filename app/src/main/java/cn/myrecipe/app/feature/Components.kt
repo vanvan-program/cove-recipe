@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import cn.myrecipe.app.core.database.RecipeIngredient
 import cn.myrecipe.app.core.database.Category
 import cn.myrecipe.app.core.database.categoryPath
+import cn.myrecipe.app.core.database.normalizeName
 import cn.myrecipe.app.core.files.ImageStore
 
 @Composable fun PageTitle(title: String, back: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
@@ -121,9 +122,15 @@ import cn.myrecipe.app.core.files.ImageStore
     }
 }
 
+internal class ShoppingIngredients(private val ingredients: List<RecipeIngredient>) {
+    val options = ingredients.distinctBy { normalizeName(it.name) }.map { normalizeName(it.name) to it.name }
+    val defaults = ingredients.filterNot { it.isSeasoning }.map { normalizeName(it.name) }.toSet()
+    fun selected(names: Set<String>) = ingredients.filter { normalizeName(it.name) in names }
+}
+
 @Composable fun RecipeShoppingSheet(vm: AppViewModel, ingredients: List<RecipeIngredient>, dismiss: () -> Unit, added: () -> Unit) {
-    val choices = ingredients.distinctBy { cn.myrecipe.app.core.database.normalizeName(it.name) }
-    ChoiceSheet("选择要买的食材", choices.map { cn.myrecipe.app.core.database.normalizeName(it.name) to it.name }, ingredients.filterNot { it.isSeasoning }.map { cn.myrecipe.app.core.database.normalizeName(it.name) }.toSet(), dismiss) { names ->
-        vm.addIngredients(ingredients.filter { cn.myrecipe.app.core.database.normalizeName(it.name) in names }, added)
+    val choices = remember(ingredients) { ShoppingIngredients(ingredients) }
+    ChoiceSheet("选择要买的食材", choices.options, choices.defaults, dismiss) { names ->
+        vm.addIngredients(choices.selected(names), added)
     }
 }

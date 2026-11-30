@@ -11,7 +11,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21%20%7C%20Compose%20%7C%20Room-7F52FF?style=flat-square)](#技术栈与工程结构)
 [![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
 
-[下载 v1.5.3 APK](https://github.com/vanvan-program/cove-recipe/releases/download/v1.5.3/CoveRecipe-1.5.3.apk) · [国内加速下载（GHFast）](https://ghfast.top/https://github.com/vanvan-program/cove-recipe/releases/download/v1.5.3/CoveRecipe-1.5.3.apk) · [发布说明与 SHA-256 校验文件](https://github.com/vanvan-program/cove-recipe/releases/tag/v1.5.3)
+[下载 v1.5.5 APK](https://github.com/vanvan-program/cove-recipe/releases/download/v1.5.5/CoveRecipe-1.5.5.apk) · [国内加速下载（GHFast）](https://ghfast.top/https://github.com/vanvan-program/cove-recipe/releases/download/v1.5.5/CoveRecipe-1.5.5.apk) · [发布说明与 SHA-256 校验文件](https://github.com/vanvan-program/cove-recipe/releases/tag/v1.5.5)
 
 [更新日志](CHANGELOG.md) · [第三方组件说明](THIRD_PARTY_NOTICES.md) · [问题反馈](https://github.com/vanvan-program/cove-recipe/issues)
 
@@ -23,11 +23,11 @@
 
 Cove Recipe 是一款中文 Android 个人菜谱本，支持 Android 8.0（API 26）及以上。应用无广告，无需注册账号。菜谱、图片和购物清单只保存在手机上，记录菜谱和做饭都可以离线使用。手动检查更新或下载新版时才会联网。
 
-## v1.5.3 更新
+## v1.5.5 更新
 
-- 完整翻页从 340 毫秒缩短到 250 毫秒，侧滑松手后按剩余距离收尾。进入菜谱详情和返回列表时增加方向反馈。
-- 菜谱列表复用筛选结果和拖拽排序索引。封面预留显示高度并缓存缩略图，减少滚动时的重复解码和跳动。
-- 修复加入购物清单后底部提示遮挡页签的问题，添加完成即可切页。
+- 轻轻横滑即可切换菜谱、购物清单和设置。底部页签高亮跟随手指，快速甩动会更快完成翻页。
+- 搜索在后台复用菜名、分类、食材和标签索引，输入关键词时保留当前排序和筛选。
+- 购物清单可在居中弹窗中先选菜谱，再勾选食材。计时滚轮的分、秒独立循环，收藏改用书签图标。
 
 ## 界面示例
 

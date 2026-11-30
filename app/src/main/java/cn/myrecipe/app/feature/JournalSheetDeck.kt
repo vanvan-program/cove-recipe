@@ -18,9 +18,11 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -58,6 +60,7 @@ internal class JournalSheets(initial: Int, private val scope: CoroutineScope) {
         private set
     var progress by mutableFloatStateOf(0f)
         private set
+    val tabPosition: Float get() = from + (to - from) * progress
     private var animation: Job? = null
     private var dragging = false
     private var distance = 0f
@@ -75,18 +78,20 @@ internal class JournalSheets(initial: Int, private val scope: CoroutineScope) {
         progress = 0f
     }
 
-    private suspend fun settle(endpoint: Float, easing: Easing = FastOutSlowInEasing) {
+    private suspend fun settle(endpoint: Float, easing: Easing = FastOutSlowInEasing, speed: Float = 0f) {
         val remaining = abs(endpoint - progress)
         if (remaining > 0.001f) {
+            // A fast flick can finish early. Keep the last few pixels legible.
+            val duration = remaining * 1000f / speed.coerceAtLeast(4f)
             animate(progress, endpoint, animationSpec = tween(
-                durationMillis = (250 * remaining).roundToInt().coerceAtLeast(55),
+                durationMillis = duration.roundToInt().coerceAtLeast(55),
                 easing = easing
             )) { value, _ -> progress = value }
         }
         finishAt(if (endpoint == 1f) to else from)
     }
 
-    fun select(page: Int) {
+    fun select(page: Int, releaseSpeed: Float = 0f) {
         if (page !in 0 until SheetCount) return
         if (!dragging && selected == page && (from == to || animation?.isActive == true)) return
         if (!ValueAnimator.areAnimatorsEnabled()) {
@@ -102,7 +107,7 @@ internal class JournalSheets(initial: Int, private val scope: CoroutineScope) {
                 // Reverse in place when the user taps back. A third tab finishes
                 // the nearer end of the interrupted turn before starting its own.
                 val forward = page == to || (page != from && progress >= 0.5f)
-                settle(if (forward) 1f else 0f, releaseEasing)
+                settle(if (forward) 1f else 0f, releaseEasing, releaseSpeed)
             }
             if (page != from) {
                 to = page
@@ -129,8 +134,8 @@ internal class JournalSheets(initial: Int, private val scope: CoroutineScope) {
         progress = abs(distance)
     }
 
-    fun endDrag(cancelled: Boolean) {
-        if (dragging) select(if (!cancelled && progress > 0.25f) to else from)
+    fun endDrag(commit: Boolean, speed: Float = 0f) {
+        if (dragging) select(if (commit) to else from, if (commit) speed else 0f)
     }
 }
 
@@ -139,13 +144,26 @@ internal fun JournalSheetDeck(sheets: JournalSheets, content: @Composable (Int) 
     val focus = LocalFocusManager.current
     LaunchedEffect(sheets.selected) { focus.clearFocus() }
     val gesture = Modifier.pointerInput(sheets) {
+        val tracker = VelocityTracker()
+        var travel = 0f
         detectHorizontalDragGestures(
-            onDragStart = { sheets.startDrag() },
-            onDragEnd = { sheets.endDrag(cancelled = false) },
-            onDragCancel = { sheets.endDrag(cancelled = true) }
+            onDragStart = {
+                travel = 0f
+                tracker.resetTracking()
+                sheets.startDrag()
+            },
+            onDragEnd = {
+                val speed = tracker.calculateVelocity().x
+                val flick = abs(travel) >= 10.dp.toPx() && abs(speed) >= 360.dp.toPx() && speed * travel > 0
+                sheets.endDrag(abs(travel) >= minOf(size.width * .12f, 32.dp.toPx()) || flick,
+                    if (speed * travel > 0f) abs(speed) / size.width.coerceAtLeast(1) else 0f)
+            },
+            onDragCancel = { sheets.endDrag(false) }
         ) { change, delta ->
             change.consume()
+            tracker.addPosition(change.uptimeMillis, change.position)
             sheets.dragBy(delta / size.width.coerceAtLeast(1))
+            travel = sheets.progress * size.width * (sheets.from - sheets.to)
         }
     }
     val accessibility = Modifier.semantics {
@@ -160,18 +178,20 @@ internal fun JournalSheetDeck(sheets: JournalSheets, content: @Composable (Int) 
     Box(Modifier.fillMaxSize().clipToBounds().then(gesture).then(accessibility).testTag("mainPager")) {
         Layout(content = {
             repeat(SheetCount) { index ->
+                val moves = animateDrag && sheets.from != sheets.to && index == minOf(sheets.from, sheets.to)
                 val semantics = if (index == sheets.selected) Modifier else Modifier.clearAndSetSemantics {}
                 Box(Modifier.fillMaxSize().then(semantics).graphicsLayer {
                     // The lower-numbered sheet is always on top of the stack.
                     // Forward pulls it off the notebook; back lays it down again.
-                    val moving = animateDrag && sheets.from != sheets.to && index == minOf(sheets.from, sheets.to)
                     val travel = when {
-                        !moving -> 0f
+                        !moves -> 0f
                         sheets.from < sheets.to -> sheets.progress
                         else -> 1f - sheets.progress
                     }
                     translationX = -(size.width + 12.dp.toPx()) * travel
-                }.then(if (index < SheetCount - 1) Modifier.pageEdge().journalPaper() else Modifier)) {
+                }.then(if (moves) Modifier.pageEdge().graphicsLayer {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }.journalPaper() else Modifier)) {
                     // Defer first composition, then retain each visited sheet's local UI state.
                     var visited by remember { mutableStateOf(false) }
                     if (visited || index == sheets.from || index == sheets.to) {

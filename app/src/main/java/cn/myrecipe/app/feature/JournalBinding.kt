@@ -18,6 +18,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,12 +36,15 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.core.graphics.createBitmap
+import androidx.compose.ui.unit.LayoutDirection
+import kotlin.math.roundToInt
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.font.FontWeight
 import cn.myrecipe.app.R
 
 private val thread = Color(0xffe8c68e)
-private val rule = Color(0xffc7ae85)
 internal val journalInk = Color(0xff412a1b)
 internal val journalLeaf = Color(0xff47563d)
 private val pageShape = RoundedCornerShape(4.dp, 8.dp, 8.dp, 4.dp)
@@ -49,7 +55,7 @@ private fun Modifier.texture(bitmap: Bitmap?, leather: Boolean = false) = drawWi
     val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
     if (bitmap != null) {
         val tileWidth = (if (leather) 260.dp else 290.dp).toPx()
-        paint.shader = BitmapShader(bitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).apply {
+        paint.shader = BitmapShader(bitmap, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR).apply {
             val scale = tileWidth / bitmap.width
             setLocalMatrix(Matrix().apply { setScale(scale, scale) })
         }
@@ -61,8 +67,6 @@ private fun Modifier.texture(bitmap: Bitmap?, leather: Boolean = false) = drawWi
                 .20f, .53f, .07f, 0f, 50f,
                 0f, 0f, 0f, 1f, 0f
             ))
-        } else {
-            paint.alpha = 160
         }
     }
     val edge = if (leather) Brush.horizontalGradient(
@@ -71,10 +75,22 @@ private fun Modifier.texture(bitmap: Bitmap?, leather: Boolean = false) = drawWi
     ) else Brush.horizontalGradient(0f to Color(0x3387673f), .045f to Color.Transparent,
         .95f to Color.Transparent, 1f to Color(0x1887673f))
     onDrawBehind {
-        drawRect(base)
-        if (bitmap != null) drawIntoCanvas { it.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint) }
+        if (bitmap == null) drawRect(base)
+        else drawIntoCanvas { it.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint) }
         drawRect(edge)
     }
+}
+
+// Blend one repeating tile once, so turning a page only samples an opaque texture.
+private fun paperTile(bitmap: Bitmap): Bitmap {
+    val source = if (bitmap.config == Bitmap.Config.HARDWARE) bitmap.copy(Bitmap.Config.ARGB_8888, false) else bitmap
+    val tile = createBitmap(source.width, source.height)
+    val canvas = android.graphics.Canvas(tile)
+    canvas.drawColor(0xfff6edd8.toInt())
+    val paint = android.graphics.Paint().apply { alpha = 160 }
+    canvas.drawBitmap(source, null, android.graphics.Rect(0, 0, tile.width, tile.height), paint)
+    tile.setHasAlpha(false)
+    return tile
 }
 
 @Composable internal fun Modifier.journalPaper(): Modifier = texture(LocalSheetTexture.current)
@@ -120,7 +136,8 @@ private fun Modifier.seam() = drawWithCache {
 }
 
 @Composable internal fun JournalBook(content: @Composable () -> Unit) {
-    val paper = ImageBitmap.imageResource(R.drawable.journal_paper).asAndroidBitmap()
+    val source = ImageBitmap.imageResource(R.drawable.journal_paper).asAndroidBitmap()
+    val paper = remember(source) { paperTile(source) }
     val leather = ImageBitmap.imageResource(R.drawable.journal_leather).asAndroidBitmap()
     CompositionLocalProvider(LocalSheetTexture provides paper) {
         Box(Modifier.fillMaxSize().texture(leather, leather = true).windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
@@ -132,11 +149,17 @@ private fun Modifier.seam() = drawWithCache {
                         fontStyle = FontStyle.Italic, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.headlineSmall)
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    listOf(Color(0xffb29872), Color(0xffe5d4b1), Color(0xffc3aa83)).forEachIndexed { index, color ->
-                        Box(Modifier.matchParentSize().padding(start = 4.dp, end = (index * 2).dp, top = (4 - index).dp, bottom = index.dp)
-                            .clip(pageShape).background(color))
+                    // Cache the static paper and exposed page edges together during gestures.
+                    Box(Modifier.matchParentSize().graphicsLayer {
+                        compositingStrategy = CompositingStrategy.Offscreen
+                    }) {
+                        listOf(Color(0xffb29872), Color(0xffe5d4b1), Color(0xffc3aa83)).forEachIndexed { index, color ->
+                            Box(Modifier.matchParentSize().padding(start = 4.dp, end = (index * 2).dp, top = (4 - index).dp, bottom = index.dp)
+                                .clip(pageShape).background(color))
+                        }
+                        Spacer(Modifier.matchParentSize().padding(end = 7.dp, bottom = 3.dp).clip(pageShape).journalPaper())
                     }
-                    Box(Modifier.matchParentSize().padding(end = 7.dp, bottom = 3.dp).clip(pageShape).journalPaper()) {
+                    Box(Modifier.matchParentSize().padding(end = 7.dp, bottom = 3.dp).clip(pageShape)) {
                         content()
                     }
                     BindingRings(Modifier.align(Alignment.CenterStart).offset(x = (-6).dp)
@@ -163,19 +186,25 @@ private fun Modifier.seam() = drawWithCache {
     }
 }
 
-@Composable internal fun JournalTabs(selected: Int, select: (Int) -> Unit) {
+@Composable internal fun JournalTabs(sheets: JournalSheets) {
     val shape = RoundedCornerShape(5.dp, 6.dp, 3.dp, 3.dp)
-    Column(Modifier.fillMaxWidth().background(Color(0xffeee0c5))) {
-        HorizontalDivider(color = rule)
-        Row(Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 6.dp, vertical = 3.dp),
+    val highlighted by remember(sheets) { derivedStateOf { sheets.tabPosition.roundToInt() } }
+    Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 3.dp)) {
+        BoxWithConstraints(Modifier.matchParentSize()) {
+            val tabWidth = (maxWidth - 8.dp) / 3
+            val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
+            Spacer(Modifier.graphicsLayer {
+                translationX = (tabWidth + 4.dp).toPx() * sheets.tabPosition * direction
+            }
+                .width(tabWidth).fillMaxHeight().background(Color(0xff805538), shape)
+                .border(1.dp, Color(0xff9a7251), shape).testTag("tabHighlight"))
+        }
+        Row(Modifier.fillMaxWidth().selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf("菜谱" to "recipes", "购物清单" to "shopping", "设置" to "settings").forEachIndexed { i, (label, tag) ->
-                val active = i == selected
-                val foreground = if (active) Color(0xfffff4df) else Color(0xff66583e)
-                val fill = if (active) Modifier.background(Color(0xff805538), shape)
-                    .border(1.dp, Color(0xff9a7251), shape) else Modifier
-                Row(Modifier.weight(1f).heightIn(min = 48.dp).testTag("nav-$tag").clip(shape).then(fill)
-                    .selectable(selected = active, role = Role.Tab, onClick = { select(i) }),
+                val foreground = if (i == highlighted) Color(0xfffff4df) else Color(0xff66583e)
+                Row(Modifier.weight(1f).heightIn(min = 48.dp).testTag("nav-$tag").clip(shape)
+                    .selectable(selected = i == sheets.selected, role = Role.Tab, onClick = { sheets.select(i) }),
                     horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically) {
                     if (i == 2) Icon(Icons.Outlined.Settings, null, Modifier.size(16.dp), tint = foreground)

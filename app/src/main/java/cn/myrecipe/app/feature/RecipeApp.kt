@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.navigation.compose.*
 import cn.myrecipe.app.core.timer.remainingMillis
@@ -31,9 +32,19 @@ import kotlinx.coroutines.delay
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route ?: "recipes"
     val sheets = rememberJournalSheets()
-    var now by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
-    LaunchedEffect(snapshot.timer) { if (snapshot.timer?.state == "RUNNING") while (true) { now = android.os.SystemClock.elapsedRealtime(); delay(1000) } }
+    val activeTimer = snapshot.timer
+    val remaining = remember(activeTimer) { mutableLongStateOf(activeTimer?.let { remainingMillis(it) } ?: 0L) }
     val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(activeTimer, lifecycle) {
+        if (activeTimer?.state == "RUNNING") lifecycle.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val millis = remainingMillis(activeTimer)
+                remaining.longValue = millis
+                if (millis == 0L) break
+                delay((millis - 1) % 1000 + 1)
+            }
+        }
+    }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) vm.run { vm.container.timer.reconcile() } }
         lifecycle.lifecycle.addObserver(observer)
@@ -54,7 +65,7 @@ import kotlinx.coroutines.delay
     JournalBook {
         Scaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
-                if (route == "recipes") JournalTabs(sheets.selected, sheets::select)
+                if (route == "recipes") JournalTabs(sheets)
             },
             snackbarHost = {
                 SnackbarHost(snackbar) { data ->
@@ -65,7 +76,7 @@ import kotlinx.coroutines.delay
             snapshot.timer?.let { timer ->
                 Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
-                        Text("${timer.recipeName} · ${when(timer.state) { "RUNNING" -> formatTime(remainingMillis(timer, now)); "PAUSED" -> "已暂停 ${formatTime(timer.remainingMillis)}"; "FINISHED" -> "计时结束"; else -> "计时已中断" }}", Modifier.weight(1f).clickable {
+                        Text("${timer.recipeName} · ${when(timer.state) { "RUNNING" -> formatTime(remaining.longValue); "PAUSED" -> "已暂停 ${formatTime(timer.remainingMillis)}"; "FINISHED" -> "计时结束"; else -> "计时已中断" }}", Modifier.weight(1f).clickable {
                             if (snapshot.recipes.any { it.recipe.id == timer.recipeId }) nav.navigate("kitchen/${timer.recipeId}?step=${timer.stepId}")
                             else vm.notify("原菜谱已删除，计时仍可取消")
                         }.padding(vertical = 12.dp))
@@ -111,7 +122,7 @@ import kotlinx.coroutines.delay
                 composable("kitchen/{id}?step={step}") { back ->
                     val full = snapshot.recipes.find { it.recipe.id == back.arguments?.getString("id") }
                     if (full == null) { PageTitle("厨房模式", { nav.popBackStack() }); EmptyState("菜谱不存在", "请返回菜谱列表。") }
-                    else KitchenScreen(vm, full, back.arguments?.getString("step"), snapshot.timer) { nav.popBackStack() }
+                    else KitchenScreen(vm, full, back.arguments?.getString("step"), snapshot.timer, remaining) { nav.popBackStack() }
                 }
             }
         }

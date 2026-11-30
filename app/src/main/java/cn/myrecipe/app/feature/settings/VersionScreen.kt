@@ -73,6 +73,8 @@ internal fun openInstaller(context: Context, apk: File): Boolean {
             }
             TextButton(onClick = { history = !history }) { Text("版本更新目录") }
             if (history) {
+                Text("1.5.5　优化大菜谱库搜索和翻页绘制，采购步骤切换与计时滚轮增加过渡。")
+                Text("1.5.4　短滑翻页与跟手页签、居中采购选择、循环分秒滚轮和书签收藏。")
                 Text("1.5.3　缩短翻页时间，缓存菜谱封面，优化长列表排序，修复购物提示遮挡页签。")
                 Text("1.5.2　浅棕皮革封面、褐色页签和整页平移切换，新增贴纸按钮与设置便利贴。")
                 Text("1.5.1　恢复皮革封面、纸纹和固定页签，修复备用线路检查更新。")

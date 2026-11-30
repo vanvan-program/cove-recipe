@@ -25,5 +25,5 @@ if ($DeviceTests) {
 }
 $taskDist = Join-Path $taskRoot 'dist'
 New-Item -ItemType Directory -Force $taskDist | Out-Null
-Copy-Item -LiteralPath (Join-Path $taskRoot 'app\build\outputs\apk\debug\app-debug.apk') -Destination (Join-Path $taskDist 'CoveRecipe-1.5.3-debug.apk') -Force
-Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $taskDist 'CoveRecipe-1.5.3-debug.apk') | Format-List
+Copy-Item -LiteralPath (Join-Path $taskRoot 'app\build\outputs\apk\debug\app-debug.apk') -Destination (Join-Path $taskDist 'CoveRecipe-1.5.5-debug.apk') -Force
+Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $taskDist 'CoveRecipe-1.5.5-debug.apk') | Format-List

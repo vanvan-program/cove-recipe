@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.core.net.toUri
 import android.os.Build
-import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -28,17 +27,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.myrecipe.app.core.database.*
 import cn.myrecipe.app.core.timer.remainingMillis
-import kotlinx.coroutines.delay
 
-@Composable fun KitchenScreen(vm: AppViewModel, full: RecipeFull, initialStep: String?, timer: ActiveTimer?, onBack: () -> Unit) {
+@Composable fun KitchenScreen(vm: AppViewModel, full: RecipeFull, initialStep: String?, timer: ActiveTimer?, remaining: LongState, onBack: () -> Unit) {
     val context = LocalContext.current
     val activity = context as? Activity
     DisposableEffect(activity) { activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) } }
     val steps = full.steps.sortedBy { it.sortOrder }
     var index by rememberSaveable(full.recipe.id, initialStep) { mutableIntStateOf(steps.indexOfFirst { it.id == initialStep }.coerceAtLeast(0)) }
     index = index.coerceIn(0, (steps.size - 1).coerceAtLeast(0))
-    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(Unit) { while (true) { now = SystemClock.elapsedRealtime(); delay(1000) } }
     var ingredients by remember { mutableStateOf(false) }; var editingSeconds by remember { mutableStateOf<Long?>(null) }; var editingActive by remember { mutableStateOf(false) }
     var overrideSeconds by rememberSaveable(full.recipe.id, index) { mutableStateOf<Long?>(null) }
     var replaceSeconds by remember { mutableStateOf<Long?>(null) }; var permissions by remember { mutableStateOf(false) }
@@ -67,13 +63,13 @@ import kotlinx.coroutines.delay
                     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                         Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(if (sameTimer.state == "PAUSED") "计时已暂停" else "计时中", color = MaterialTheme.colorScheme.primary)
-                            Text(formatTime(remainingMillis(sameTimer, now)), fontSize = 52.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.primary)
+                            Text(formatTime(remaining.longValue), fontSize = 52.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                     Text(if (sameTimer.state == "PAUSED") "计时已暂停" else "计时中；翻步骤或退出厨房不会停止")
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Button(onClick = { vm.run { if (sameTimer.state == "RUNNING") vm.container.timer.pause() else vm.container.timer.resume() } }, modifier = Modifier.weight(1f)) { Text(if (sameTimer.state == "RUNNING") "暂停" else "继续") }
-                        OutlinedButton(onClick = { editingActive = true; editingSeconds = ((remainingMillis(sameTimer, now) + 999) / 1000).coerceAtLeast(1) }, modifier = Modifier.weight(1f)) { Text("改剩余时间") }
+                        OutlinedButton(onClick = { editingActive = true; editingSeconds = ((remainingMillis(sameTimer) + 999) / 1000).coerceAtLeast(1) }, modifier = Modifier.weight(1f)) { Text("改剩余时间") }
                     }
                     OutlinedButton(onClick = { vm.run { vm.container.timer.cancel() } }, modifier = Modifier.fillMaxWidth()) { Text("取消计时") }
                 } else {
